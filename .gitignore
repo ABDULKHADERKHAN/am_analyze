@@ -1,0 +1,30 @@
+__pycache__/
+*.pyc
+.vscode/
+.venv/
+
+# Never commit part files, drawings or measurement data
+*.stl
+*.STL
+*.3mf
+*.amf
+*.step
+*.stp
+*.STEP
+*.sldprt
+*.SLDPRT
+*.prt
+*.prt.*
+*.svg
+*.pdf
+*.csv
+*.xlsx
+*.xls
+*.txt
+!requirements.txt
+*.html
+
+# AM_analyze outputs and local settings
+am_analyze_profile.json
+*_oriented*.stl
+*_setter*.stl

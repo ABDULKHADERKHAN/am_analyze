@@ -1,0 +1,6 @@
+numpy
+vtk
+psutil
+scipy    # convex hulls, thickest-section check, faster loading
+# optional
+# cadquery-ocp    needed only to open STEP files
