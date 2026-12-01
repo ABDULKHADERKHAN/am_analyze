@@ -23,7 +23,7 @@ from readers import FILE_TYPES
 APP = "AM_analyze"
 APP_LONG = "AM_analyze - 3D Printing Part Assessment and Analysis"
 
-FILE_ROW = [("Open", "o"), ("Save STL", "file:save"), ("|", None)]
+FILE_ROW = [("Open", "o"), ("Save STL", "file:save"), ("Help", "help"), ("|", None)]
 TABS = [("Orientation", "tab:orient"), ("Supports", "tab:support"), ("Part Assessment", "tab:assess"),
         ("Dimension Analysis", "tab:dim"), ("View", "tab:view"), ("Shrinkage Analysis", "tab:shrink")]
 SIX = [("+Z up", (0, 0, 1)), ("-Z up", (0, 0, -1)), ("+Y up", (0, 1, 0)), ("-Y up", (0, -1, 0)),
@@ -42,14 +42,14 @@ TOOLS = {
             ("Datum A", "d"), ("Thickness", "x"), ("Part info", "a"), ("Colour", "c"), ("Drawing", "g")],
     "view": [("Front", "1"), ("Back", "2"), ("Top", "3"), ("Bottom", "4"), ("Right", "5"), ("Left", "6"),
              ("Iso", "7"), ("Fit", "r"), ("|", None), ("Shaded", "v:shaded"), ("Wireframe", "f"), ("Mesh", "w"),
-             ("Edges", "e"), ("|", None), ("Plate", "p"), ("Axes", "b"), ("mm/in", "u"), ("|", None),
+             ("Edges", "e"), ("|", None), ("Plate", "p"), ("Axes", "b"), ("mm/in", "u"), ("STL in inches", "v:units"), ("|", None),
              ("Copy log", "l"), ("Save log", "s"), ("Settings", "file:settings"), ("Keys", "h"), *ADV],
     "shrink": [("Predict", "sh:soon"), ("Factors", "sh:soon"), ("Scaled STL", "sh:soon"), ("Compare", "sh:soon"),
                ("|", None), ("Print scale...", "file:settings")],
 }
 # actions that only change the picture; they work while a long job runs in the background
 LIGHT = {"1", "2", "3", "4", "5", "6", "7", "r", "u", "e", "w", "f", "p", "b", "h", "i", "l", "s", "q",
-         "v:shaded", "escape", "file:settings", "sh:soon", "advlog"}
+         "v:shaded", "escape", "file:settings", "sh:soon", "advlog", "help"}
 
 HELP = """Left-drag rotate, wheel zoom
 Middle-drag or Shift+drag pan
@@ -146,6 +146,83 @@ def ask_text(title, prompt, initial=""):
     return s
 
 
+def write_help():
+    """Turn README.md into help.html next to the program and return its path (None on failure).
+    A small Markdown reader: headings, paragraphs, lists, tables, code blocks, bold, code."""
+    import html
+    import re
+    here = os.path.dirname(os.path.abspath(__file__))
+    try:
+        with open(os.path.join(here, "README.md"), encoding="utf-8") as fh:
+            md = fh.read().splitlines()
+    except OSError:
+        return None
+
+    def inline(t):
+        t = html.escape(t)
+        t = re.sub(r"`([^`]+)`", r"<code>\1</code>", t)
+        t = re.sub(r"\*\*([^*]+)\*\*", r"<b>\1</b>", t)
+        return re.sub(r"\[([^\]]+)\]\(([^)]+)\)", r'<a href="\2">\1</a>', t)
+    out, i = [], 0
+    while i < len(md):
+        ln = md[i]
+        if ln.startswith("```") or ln.startswith("    ") and ln.strip():
+            fence = ln.startswith("```")
+            i += 1 if fence else 0
+            block = []
+            while i < len(md) and (not md[i].startswith("```") if fence else (md[i].startswith("    ") or not md[i].strip())):
+                block.append(md[i] if fence else md[i][4:])
+                i += 1
+            i += 1 if fence else 0
+            out.append("<pre>%s</pre>" % html.escape("\n".join(block).rstrip()))
+            continue
+        h = re.match(r"(#+) (.*)", ln)
+        if h:
+            out.append("<h%d>%s</h%d>" % (len(h.group(1)), inline(h.group(2)), len(h.group(1))))
+        elif ln.startswith("|"):
+            rows = []
+            while i < len(md) and md[i].startswith("|"):
+                if not re.match(r"^\|[-| :]+\|$", md[i]):
+                    rows.append([c.strip() for c in md[i].strip("|").split("|")])
+                i += 1
+            if rows:
+                out.append("<table><tr>%s</tr>%s</table>" % (
+                    "".join("<th>%s</th>" % inline(c) for c in rows[0]),
+                    "".join("<tr>%s</tr>" % "".join("<td>%s</td>" % inline(c) for c in r) for r in rows[1:])))
+            continue
+        elif re.match(r"\s*([-*]|\d+\.) ", ln):
+            items = []
+            while i < len(md) and re.match(r"\s*([-*]|\d+\.) ", md[i]):
+                txt = re.sub(r"\s*([-*]|\d+\.) ", "", md[i], count=1)
+                i += 1
+                while i < len(md) and md[i].startswith("  ") and md[i].strip() and not re.match(r"\s*([-*]|\d+\.) ", md[i]):
+                    txt += " " + md[i].strip()
+                    i += 1
+                items.append("<li>%s</li>" % inline(txt))
+            out.append("<ul>%s</ul>" % "".join(items))
+            continue
+        elif ln.strip():
+            para = [ln]
+            while i + 1 < len(md) and md[i + 1].strip() and not re.match(r"(#|\||```|\s*([-*]|\d+\.) )", md[i + 1]):
+                i += 1
+                para.append(md[i])
+            out.append("<p>%s</p>" % inline(" ".join(para)))
+        i += 1
+    page = ("<!DOCTYPE html><html><head><meta charset='utf-8'><title>%s help</title><style>"
+            "body{font-family:Segoe UI,Arial,sans-serif;max-width:980px;margin:24px auto;padding:0 16px;color:#222;line-height:1.45}"
+            "pre{background:#f3f4f6;padding:10px;overflow:auto}code{background:#f3f4f6;padding:1px 4px}"
+            "table{border-collapse:collapse;margin:8px 0}td,th{border:1px solid #ccc;padding:4px 8px;text-align:left;vertical-align:top}"
+            "th{background:#eef1f5}h1,h2{border-bottom:1px solid #ddd;padding-bottom:4px}</style></head><body>%s</body></html>"
+            % (APP, "\n".join(out)))
+    path = os.path.join(here, "help.html")
+    try:
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(page)
+    except OSError:
+        return None
+    return path
+
+
 def _open_file(path):
     """Open a file in its default program."""
     try:
@@ -186,7 +263,7 @@ class Viewer:
         self._eval = None                # evaluation of the current orientation
         # supports and assessment state
         self.sup = None                  # support solids (dict from supports.build)
-        self.sup_plate = False
+        self.sup_plate = True            # the setter blocks are joined by a base plate
         self.sup_show = True
         self._ass = None                 # (key, assessment)
         self.sens = None
@@ -205,6 +282,7 @@ class Viewer:
         self._progress = ""
         self._ticks = 0
         self._eval_err = None
+        self._failed = set()             # background jobs that failed for this part (not retried)
         self.six = None                  # scores of the six axis orientations
         self.adv_log = False             # log bar: brief (False) or every detail (True)
         self.sup_only = False            # setter only under the faces that need support
@@ -458,7 +536,8 @@ class Viewer:
                 "k": self.caliper, "x": self.thick, "d": self.datum is not None, "a": self.adv, "f": self.frame,
                 "p": self.show_plate, "or:flat": self.flat_pick, "su:plate": self.sup_plate,
                 "su:show": self.sup_show and self.sup is not None,
-                "su:only": self.sup_only, "advlog": self.adv_log, "as:map": self.issue_map,
+                "su:only": self.sup_only, "advlog": self.adv_log,
+                "v:units": bool(self.model is not None and self.model.units == "in"), "as:map": self.issue_map,
                 "as:sens": self.sens is not None}.get(act, False)
 
     def _paint_buttons(self):
@@ -536,6 +615,7 @@ class Viewer:
                 step()
                 times.append("%s %.1f s" % (name, time.time() - t))
             del m._mesh
+            m.units_from_file = m.units is not None
             m.load_seconds = time.time() - t0
             print("Load times: " + ", ".join(times))
             m.load_times = times
@@ -543,16 +623,26 @@ class Viewer:
 
         def done(model):
             self.model = model
-            if model.units:
-                self.U.model = model.units
+            if not model.units_from_file and self.args.units == "in":
+                model.units = "in"                       # --units in: the STL is in inches
+            self.U.model = model.units or "mm"
             self.ores, self.ocur, self.rel = None, -1, np.eye(3)
             self.sens, self.six = None, None
             self._changed()
             self.rw.SetWindowName("%s - %s" % (APP_LONG, os.path.basename(path)))
             self.set_view("7")
-            self.note = "Loaded %s in %.1f s: %s triangles, %d surfaces (%s)." % (
-                os.path.basename(path), model.load_seconds, format(len(model.F), ","), len(model.regs),
-                ", ".join(model.load_times))
+            self.note = "Loaded %s in %.1f s: %s triangles, %d surfaces." % (
+                os.path.basename(path), model.load_seconds, format(len(model.F), ","), len(model.regs))
+            warn = []
+            size = float((model.hi - model.lo).max())
+            if not model.units_from_file and size < 8.0:
+                warn.append("The part is only %.2f mm across. If the STL was saved in inches, click 'STL in inches' "
+                            "on the View tab." % size)
+            if model.open_edges:
+                warn.append("The mesh is not closed (%d open edges): wall thickness and volume may be wrong. "
+                            "Export it again as a closed solid if results look odd." % model.open_edges)
+            if warn:
+                self.note += "  HEADS-UP: " + " ".join(warn)
         return self._bg("Loading " + os.path.basename(path), work, done, head=self.load_note)
 
     # -- background jobs ------------------------------------------------------
@@ -606,6 +696,7 @@ class Viewer:
             return
         self._job = None
         if j["err"] is not None:
+            self._failed.add(j["label"])
             self.note = "%s failed: %s" % (j["label"], j["err"])
             if j["label"].startswith("Checking the orientation"):
                 self._eval_err = str(j["err"])
@@ -649,6 +740,7 @@ class Viewer:
         self._gap, self._adv = (None, None), (None, None)
         self._eval, self._ass, self.sup = None, None, None
         self._eval_err = None
+        self._failed = set()
         self._build_plate()
 
     def _build_plate(self):
@@ -763,8 +855,11 @@ class Viewer:
         if self.prof.reload():
             self._eval, self._ass, self.sup = None, None, None
             self.ores, self.sens, self.six = None, None, None
+            self._failed = set()
+            self._eval_err = None
             if self.model is not None:
                 self._build_plate()
+            self._build_toolbar()
             self.note = self.prof.error or "Settings reloaded from %s" % os.path.basename(self.prof.path)
 
     def evaluation(self):
@@ -781,7 +876,8 @@ class Viewer:
 
     def assessment(self):
         """Printability assessment, or None while it runs in the background."""
-        if self._ass is None and self.model is not None and self._job is None:
+        if self._ass is None and self.model is not None and self._job is None \
+                and "Assessing the part" not in self._failed:
             e = self.evaluation()
             if e is None:
                 return None
@@ -793,6 +889,9 @@ class Viewer:
                 if s6 is None:
                     self._progress = "scoring the six orientations"
                     s6 = six_orientations(m, prof)
+                else:                                    # directions in the part's current position
+                    P = getattr(m, "placement", np.eye(3))
+                    s6 = [dict(r, u=P @ np.array(r["d"], float)) for r in s6]
                 self._progress = "checking walls, holes, gaps, corners and overhangs"
                 return assess(m, prof, e, six=s6)
 
@@ -972,7 +1071,8 @@ class Viewer:
 
     def _six(self):
         """Scores for the six axis orientations (worked out once per part, in the background)."""
-        if self.six is None and self.model is not None and self._job is None and self._eval is not None:
+        if self.six is None and self.model is not None and self._job is None and self._eval is not None \
+                and "Scoring the six axis orientations" not in self._failed:
             from orient import evaluate, geo, placement
             m, prof = self.model, self.prof
             P = getattr(m, "placement", np.eye(3))
@@ -1023,8 +1123,8 @@ class Viewer:
             out.append(rows)
         if self.ores and self.ocur >= 0:
             e1 = self.ores["ranked"][self.ocur]
-            out.append(["BEST ORIENTATION  showing #%d of %d (%s, score %.0f). Click again for the next one."
-                        % (self.ocur + 1, len(self.ores["ranked"]), e1["name"], e1["total"])])
+            out.append(["BEST ORIENTATION  %s, score %.0f%s" % (e1["name"], e1["total"],
+                        "" if e1.get("square") else " (tilted: not square to the machine axes)")])
         if self.adv_log:
             g = geo(m)
             out.append(["DETAIL (current)"] + ["  " + ln for ln in describe(e, self.prof, g, U)[1:]])
@@ -1062,6 +1162,9 @@ class Viewer:
         from assess import brief, report
         a = self.assessment()
         if a is None:
+            if "Assessing the part" in self._failed:
+                return [["The assessment could not run on this part (see the message above). "
+                         "Click Assess to try again."]]
             return [["Assessing..."]]
         lines = report(self.model, self.prof, a, self.U, self.sens) if self.adv_log else brief(self.model, self.prof, a, self.U)
         out, part = [], []
@@ -1435,7 +1538,7 @@ class Viewer:
 
     def _clicked(self):
         press, self.press = self.press, None
-        if press is None or self.model is None:
+        if press is None or self.model is None or self._job is not None:
             return
         pos = self.iren.GetEventPosition()
         if abs(pos[0] - press[0]) > 3 or abs(pos[1] - press[1]) > 3:
@@ -1517,8 +1620,20 @@ class Viewer:
             self.fit()
         elif k == "u":
             self.U.display = "in" if self.U.display == "mm" else "mm"
-        elif k == "m" and not (m and m.units):
-            self.U.model = "in" if self.U.model == "mm" else "mm"
+        elif k in ("m", "v:units") and m is not None and getattr(m, "units_from_file", False):
+            self.note = "This file states its units (%s): nothing to switch." % m.units
+        elif k in ("m", "v:units") and m is not None:
+            m.units = "in" if (m.units or "mm") == "mm" else "mm"   # STL has no units: let the user say
+            self.U.model = m.units
+            for name in ("_jp_cache", "_assess"):
+                m.__dict__.pop(name, None)
+            self._eval, self._ass, self.sup, self._eval_err = None, None, None, None
+            self.six, self.ores, self.sens = None, None, None
+            self._failed = set()
+            self._scale_key = None
+            self._build_plate()
+            self.note = "The STL is now read as %s. Scores and checks are worked out again." % (
+                "inches" if m.units == "in" else "millimetres")
         elif k == "e":
             self.show_edges = not self.show_edges
         elif k == "w" and self.mesh_actor is not None:
@@ -1597,8 +1712,12 @@ class Viewer:
             self.ocur = -1
             self._rotate(placement(geo(m), P @ np.array(d, float)), "Build direction %s." % nm)
         elif k == "or:best":
-            if self.ores:
-                self._show_candidate(self.ocur + 1 if self.ocur >= 0 else 0)
+            if self.ores and self.ocur == 0:
+                e0 = self.ores["ranked"][0]
+                self.note = "Already in the best orientation (%s, score %.0f). Map shows the score of every direction." % (
+                    e0["name"], e0["total"])
+            elif self.ores:
+                self._show_candidate(0)
             else:
                 from orient import analyse
                 prof = self.prof
@@ -1616,6 +1735,13 @@ class Viewer:
                 for _, s in self.sens:
                     set_material(s, self.prof)
             self.note = "Material: " + material_status(self.prof)["text"]
+        elif k in ("help", "question"):
+            p = write_help()
+            if p:
+                _open_file(p)
+                self.note = "Help opened in your browser: " + p
+            else:
+                self.note = "Could not write the help page; see README.md in the program folder."
         elif k == "advlog":
             self.adv_log = not self.adv_log
         elif k == "or:flat":
@@ -1653,6 +1779,8 @@ class Viewer:
                 self.sup_plate = not self.sup_plate
             if k == "su:only":
                 self.sup_only = not self.sup_only
+            if k == "su:gen" and self._eval is None:
+                self.note = "The support check has not finished for this orientation yet; try again in a moment."
             if (k == "su:gen" or self.sup is not None) and self._eval is not None:
                 from supports import build
                 prof, plate, pl, only = self.prof, self.sup_plate, self._eval["q"]["patches"], self.sup_only
@@ -1675,6 +1803,7 @@ class Viewer:
         # ---- Assessment
         elif k == "as:run":
             self._ass = None
+            self._failed.discard("Assessing the part")
             self.assessment()
         elif k == "as:sens":
             if self.sens is not None:

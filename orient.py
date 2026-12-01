@@ -350,8 +350,33 @@ def score(q, prof, g):
 # ----------------------------------------------------------------------------
 # Candidates and ranking
 # ----------------------------------------------------------------------------
+def axis_rotation(u):
+    """For u along a coordinate axis: the quarter-turn rotation that puts it up, so the
+    part's axes stay lined up with the machine axes. None if u is not along an axis."""
+    u = np.asarray(u, float)
+    u = u / np.linalg.norm(u)
+    i = int(np.argmax(np.abs(u)))
+    if abs(u[i]) < 0.9999:
+        return None
+    s = 1.0 if u[i] > 0 else -1.0
+    if i == 2:
+        return np.eye(3) if s > 0 else rot_axis((1, 0, 0), 180.0)
+    if i == 1:
+        return rot_axis((1, 0, 0), 90.0 * s)             # +Y up: quarter turn about X
+    return rot_axis((0, 1, 0), -90.0 * s)                # +X up: quarter turn about Y
+
+
 def placement(g, u, prof=None):
-    """Rotation that puts direction u up and lays the long side of the footprint along X."""
+    """Rotation that puts direction u up. Along an axis it turns in quarter turns only (the
+    part stays square to the machine axes, longest side along X); otherwise the long side
+    of the footprint is laid along X."""
+    R = axis_rotation(u)
+    if R is not None:
+        R = np.round(R, 12)
+        ext = np.ptp(g.hullpts @ R.T, axis=0)
+        if ext[1] > ext[0] * 1.0001:                     # longest side along X (the long build axis)
+            R = np.round(rot_axis((0, 0, 1), 90.0), 12) @ R
+        return R
     R = rot_to_up(u)
     hp = g.hullpts @ R.T
     _, _, ang = min_rect(hull2d(hp[:, :2]))
@@ -391,9 +416,15 @@ def analyse(m, prof, top=10, progress=None):
     order = np.argsort([-s for _, s in mp])
     cands += [("map peak", mp[i][0]) for i in order[:12]]
     kept = _unique_dirs([d for _, d in cands])
+    P = getattr(m, "placement", np.eye(3))               # names refer to the axes of the file as loaded
     names = []
-    for d in kept:                                       # first name given to a kept direction
-        names.append(next(nm for nm, c in cands if float(c @ d) / np.linalg.norm(c) > 1 - 1e-9))
+    for d in kept:
+        nm = next(nm for nm, c in cands if float(c @ d) / np.linalg.norm(c) > 1 - 1e-9)
+        df = P.T @ d
+        i = int(np.argmax(np.abs(df)))
+        if abs(df[i]) > 0.9999:
+            nm = "%s%s up" % ("+" if df[i] > 0 else "-", "XYZ"[i])
+        names.append(nm)
     ranked = []
     for j, (nm, u) in enumerate(zip(names, kept)):
         R = placement(g, u)
@@ -401,8 +432,11 @@ def analyse(m, prof, top=10, progress=None):
         t, s = score(q, prof, g)
         ranked.append(dict(name=nm, R=R, total=t, parts=s, q=q))
         if progress:
-            progress("Checking candidate %d / %d" % (j + 1, len(cands)))
-    ranked.sort(key=lambda e: (not e["q"]["fits"], -e["total"]))
+            progress("Checking candidate %d / %d" % (j + 1, len(kept)))
+    # an orientation square to the axes wins over a tilted one that scores barely higher
+    for e in ranked:
+        e["square"] = axis_rotation(e["q"]["u"]) is not None
+    ranked.sort(key=lambda e: (not e["q"]["fits"], -(e["total"] + (3.0 if e["square"] else 0.0))))
     return dict(ranked=ranked[:max(top, 1)], all=ranked, map=mp)
 
 

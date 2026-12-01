@@ -187,7 +187,9 @@ def features(m, prof):
     """Counts and sizes of the features that matter for binder jetting (orientation free).
     Cached on the model."""
     cache = m.__dict__.setdefault("_assess", {})
-    if "features" in cache:
+    from orient import mm_per_unit as _mpu
+    key = (repr(sorted(prof.rules.items())), _mpu(m))     # limits or units changed: work it out again
+    if cache.get("features_key") == key:
         return cache["features"]
     from dfam import _islands, edge_classes, shells, walls
     from measure import _rounds, slots, thickness_map
@@ -283,7 +285,7 @@ def features(m, prof):
     if len(f["ribs"]) + f["thin_islands"] >= 4 and f["fragile_share"] > 0.1:
         kind = "finned / ribbed part"
     f["kind"] = kind
-    cache["features"] = f
+    cache["features"], cache["features_key"] = f, key
     return f
 
 
@@ -311,6 +313,12 @@ def feature_lines(m, prof, f, e, U):
     add(f["sharp_inside"], "sharp inside edge")
     add(f["void"], "enclosed void")
     L.append("Features: " + (", ".join(parts) if parts else "no holes, ribs or overhangs: a simple solid"))
+    if getattr(m, "open_edges", 0):
+        L.append("HEADS-UP: the mesh is not closed (%d open edges), so wall thickness and volume may be wrong; "
+                 "export it again as a closed solid" % m.open_edges)
+    if not getattr(m, "units_from_file", True) and f["max_dim"] < 8.0:
+        L.append("HEADS-UP: the part is only %.2f mm across; if the STL is in inches, click 'STL in inches' on the "
+                 "View tab" % f["max_dim"])
     if f["thin"] is not None:
         L.append("Walls: thinnest %.2f mm, typical %.2f mm%s" % (
             f["thin"], f["typical"], (", thickest section %.1f mm" % f["section"]) if f["section"] else ""))
@@ -330,6 +338,10 @@ def geometry_rules(m, prof, f):
                      "Open each void with a powder drain hole of %s%.1f mm or more, placed centrally; "
                      "large cavities need more than one." % (DIA, r["drain_hole_mm"]),
                      1.0, critical=True, source="ExOne"))
+    if f["solid"] > 1:
+        out.append(_rule("strength", "Separate bodies", 0.15, "%d" % f["solid"], "1 per file",
+                         "several bodies in one file", "Export each part as its own file (one part per file).",
+                         0.3, source="ExOne"))
     holes = f["holes"]
     if holes:
         dmin = min(h["d"] for h in holes)
@@ -600,13 +612,16 @@ def material_status(prof):
 
 
 def six_orientations(m, prof):
-    """Orientation results for the six axis directions of the part as it lies now."""
+    """Orientation results for the six axis directions of the file's axes (names as on the
+    Orientation tab), worked out on the part in its current position."""
     from orient import evaluate, geo, placement
     g, out = geo(m), []
+    P = getattr(m, "placement", np.eye(3))
     for nm, d in (("+Z up", (0, 0, 1)), ("-Z up", (0, 0, -1)), ("+Y up", (0, 1, 0)), ("-Y up", (0, -1, 0)),
                   ("+X up", (1, 0, 0)), ("-X up", (-1, 0, 0))):
-        ev = evaluate(m, prof, placement(g, np.array(d, float)))
-        out.append(dict(name=nm, d=d, u=d, total=ev["total"], q=ev["q"]))
+        u = P @ np.array(d, float)
+        ev = evaluate(m, prof, placement(g, u))
+        out.append(dict(name=nm, d=d, u=u, total=ev["total"], q=ev["q"]))
     return out
 
 

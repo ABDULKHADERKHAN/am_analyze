@@ -259,7 +259,8 @@ class Model:
         self.lo, self.hi = V.min(0), V.max(0)
         self.diag = float(np.linalg.norm(self.hi - self.lo))
         nV = len(V)
-        for attempt in (0, 1):
+        shells_fixed = False
+        for attempt in (0, 1, 2):
             F = self.F
             p0 = V[F[:, 0]]
             cr = np.cross(V[F[:, 1]] - p0, V[F[:, 2]] - p0)
@@ -306,7 +307,58 @@ class Model:
                 par[i0[bad]] = par[i1[bad]] = 1
                 self._reorient(par.reshape(nT, 3))
                 continue
+            if not shells_fixed:
+                shells_fixed = True
+                if self._fix_shells(p0, cr):
+                    continue
             break
+        self.open_edges = int((self.et1 < 0).sum())
+
+    def _fix_shells(self, p0, cr):
+        """Make every separate shell face the right way: outer skins outward, the skins of
+        enclosed voids inward. The whole-mesh check alone cannot see one shell inside out
+        among several. Returns True if any shell was flipped."""
+        nT = len(self.F)
+        t = np.repeat(np.arange(nT), 3)
+        b = self.nbr.ravel()
+        ok = b >= 0
+        lab = _cc(nT, t[ok], b[ok])
+        ids, lab = np.unique(lab, return_inverse=True)
+        ns = len(ids)
+        if ns < 2:
+            return False
+        if ns > 60:                                       # many loose pieces: leave them as they are
+            return False
+        vol = np.bincount(lab, weights=(p0 * cr).sum(1) / 6.0, minlength=ns)
+        T = self.V[self.F]
+        depth = np.zeros(ns, np.int64)
+        if True:
+            # how many other shells enclose each shell: ray from one of its corners along +X
+            for s_ in range(ns):
+                o = T[np.flatnonzero(lab == s_)[0], 0] + 1e-9 * self.diag
+                other = lab != s_
+                A_, B_, C_ = T[other, 0], T[other, 1], T[other, 2]
+                e1, e2 = B_ - A_, C_ - A_
+                d = np.array([1.0, 1e-7, 2e-7])
+                h = np.cross(np.broadcast_to(d, e2.shape), e2)
+                a = (e1 * h).sum(1)
+                good = np.abs(a) > 1e-300
+                f = np.where(good, 1.0 / np.where(good, a, 1.0), 0.0)
+                sv = o - A_
+                u = f * (sv * h).sum(1)
+                q = np.cross(sv, e1)
+                v = f * (q @ d)
+                tt = f * (e2 * q).sum(1)
+                hit = good & (u >= 0) & (v >= 0) & (u + v <= 1) & (tt > 0)
+                hl = lab[other][hit]
+                depth[s_] = sum(int((hl == j).sum()) % 2 for j in np.unique(hl))
+        want = np.where(depth % 2 == 0, 1.0, -1.0)            # outer skin: positive volume; void: negative
+        flip_s = (np.sign(vol) != want) & (np.abs(vol) > 0)
+        if not flip_s.any():
+            return False
+        flip = flip_s[lab]
+        self.F[flip] = self.F[flip][:, [0, 2, 1]]
+        return True
 
     def _reorient(self, par):
         """Flip triangles so every neighbour pair agrees on which side is outside."""

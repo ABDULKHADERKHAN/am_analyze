@@ -283,14 +283,14 @@ def load_mesh(path):
         tri, unit = read_stl(path), None                # STL carries no units
     if len(tri) == 0:
         raise ValueError("No triangles found in %s" % path)
-    P = tri.reshape(-1, 3) + tri.dtype.type(0)          # +0 turns -0.0 into 0.0
-    order = np.lexsort((P[:, 2], P[:, 1], P[:, 0]))
-    Ps = P[order]
-    new = np.ones(len(Ps), bool)
-    new[1:] = np.any(Ps[1:] != Ps[:-1], axis=1)
-    inv = np.empty(len(Ps), np.int32)
-    inv[order] = np.cumsum(new) - 1
-    return Ps[new].astype(np.float64), inv.reshape(-1, 3), unit
+    P = tri.reshape(-1, 3).astype(np.float64) + 0.0      # +0 turns -0.0 into 0.0
+    # Stitch: corners closer than a millionth of the part size become one vertex, so faces
+    # written separately (or with rounding differences) join into one closed solid.
+    lo = P.min(0)
+    tol = max(float(np.ptp(P, axis=0).max()) * 1e-6, 1e-12)
+    key = np.round((P - lo) / tol).astype(np.int64)
+    _, first, inv = np.unique(key, axis=0, return_index=True, return_inverse=True)
+    return P[first], inv.reshape(-1, 3).astype(np.int32), unit
 
 
 def write_stl(path, V, F, name="part"):

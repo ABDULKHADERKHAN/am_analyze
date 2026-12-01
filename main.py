@@ -62,7 +62,7 @@ def main():
     ap.add_argument("--orient", action="store_true", help="print the orientation ranking, no window")
     ap.add_argument("--apply", type=int, metavar="N", help="with --orient: turn the part to candidate N")
     ap.add_argument("--export", metavar="BASE", help="write BASE_oriented.stl and BASE_setter.stl")
-    ap.add_argument("--plate", action="store_true", help="with --export: add a base plate to the setter")
+    ap.add_argument("--no-plate", action="store_true", help="with --export: separate setter blocks, no base plate")
     ap.add_argument("--map", metavar="HTML", help="with --orient: write the orientation map page")
     ap.add_argument("--version", action="version", version="AM_analyze %s, by %s <%s>" % (__version__, __author__, __email__))
     args = ap.parse_args()
@@ -86,6 +86,8 @@ def main():
             m = Model(args.file, angle=args.angle)
         except (ValueError, RuntimeError, OSError) as exc:
             sys.exit(str(exc))
+        if m.units is None and args.units == "in":
+            m.units = "in"                               # --units in: the STL is in inches
         import numpy as np
         import orient
         U = Units(m.units or args.units, args.display or m.units or args.units)
@@ -100,6 +102,8 @@ def main():
             if args.map:
                 print("Wrote " + orient.map_html(res, args.map, "Orientation map: " + os.path.basename(args.file)))
             if args.apply:
+                if not 1 <= args.apply <= len(res["ranked"]):
+                    sys.exit("--apply must be between 1 and %d" % len(res["ranked"]))
                 e = res["ranked"][args.apply - 1]
                 c = (m.lo + m.hi) / 2.0
                 m.transform(e["R"], c - e["R"] @ c)
@@ -117,7 +121,7 @@ def main():
             from readers import write_stl
             from supports import build
             write_stl(args.export + "_oriented.stl", m.V, m.F, "AM_analyze part")
-            s = build(m, prof, plate=args.plate)
+            s = build(m, prof, plate=not args.no_plate)
             if len(s["F"]):
                 write_stl(args.export + "_setter.stl", s["V"], s["F"], "AM_analyze setter")
             print("Wrote %s_oriented.stl%s" % (args.export, " and %s_setter.stl (%d bodies)" % (args.export, s["bodies"])

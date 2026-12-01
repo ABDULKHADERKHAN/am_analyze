@@ -154,8 +154,11 @@ class Profile:
     def write_default(self):
         """Write the profile file (current values) so it can be edited. Returns its path."""
         if not os.path.exists(self.path):
+            data = copy.deepcopy(self.data)
+            data["material"]["name"] = DEFAULT["material"]["name"]          # the default, not this session's pick
+            data["material"]["density_g_cm3"] = DEFAULT["material"]["density_g_cm3"]
             with open(self.path, "w", encoding="utf-8") as fh:
-                json.dump(self.data, fh, indent=2)
+                json.dump(data, fh, indent=2)
         return self.path
 
     # short-hand access

@@ -107,6 +107,13 @@ def patches(m, R, prof, over=None):
         area = float(m.A[tris].sum())
         if area <= tiny:
             continue
+        Pc = V[np.unique(m.F[tris])][:, :2]
+        ext = float(np.ptp(Pc, axis=0).max()) if len(Pc) else 0.0
+        if ext * k <= r["sinter_overhang_mm"] and ext * k <= r["sinter_bridge_mm"]:
+            # too small to reach either limit: no need to find its anchors
+            out.append(dict(tris=tris, area=area, kind="cantilever", length=ext, needs=False,
+                            tip=Pc.mean(0), anchors=0, z=float(C[tris, 2].mean()) - z0))
+            continue
         # boundary edges, and which of them are anchors (the part carries on downward there)
         anchors = []
         inpatch = np.zeros(len(m.F), bool)

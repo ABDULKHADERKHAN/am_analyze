@@ -25,7 +25,9 @@ the log bar shows what is running and for how long, and you can still turn and z
 
 ## The window
 
-One line along the top: **Open**, **Save STL**, then the tabs **Orientation**,
+**Help** (top line) opens this guide in your browser.
+
+One line along the top: **Open**, **Save STL**, **Help**, then the tabs **Orientation**,
 **Supports**, **Part Assessment**, **Dimension Analysis**, **View** and **Shrinkage
 Analysis** (keys F1 to F6). The line under it holds the tools of the selected tab only.
 Results go to the log bar at the bottom. The window opens on the View tab.
@@ -36,7 +38,7 @@ Results go to the log bar at the bottom. The window opens on the View tab.
 | **Supports** | Find, Generate setter, Only red areas, Base plate, Show setter, Export STL, Clear, Advanced log |
 | **Part Assessment** | Assess, If turned, Issue map, Advanced log |
 | **Dimension Analysis** | Auto, Edges, Faces, Circles, Points, Measure, Caliper, Datum A, Thickness, Part info, Colour, Drawing |
-| **View** | Front, Back, Top, Bottom, Right, Left, Iso, Fit, Shaded, Wireframe, Mesh, Edges, Plate, Axes, mm/in, Copy log, Save log, Settings, Keys, Advanced log |
+| **View** | Front, Back, Top, Bottom, Right, Left, Iso, Fit, Shaded, Wireframe, Mesh, Edges, Plate, Axes, mm/in, STL in inches (for STL files saved in inches), Copy log, Save log, Settings, Keys, Advanced log |
 | **Shrinkage Analysis** | placeholder for the next stage (Print scale... opens the settings) |
 
 The log bar is brief by default: the score, the support areas, what failed. **Advanced log**
@@ -53,7 +55,10 @@ The six buttons set the build-up direction along the file's axes (+Z up puts the
 the setter, and so on). The log bar shows the score of the current one and a table of all
 six: score, support areas, height and stability, with the best of the six named.
 **Best orientation** also tries tilted directions (every large flat face and 400 directions
-in all) and turns the part to the best; click it again for the next best. **Map** writes an
+in all) and turns the part to the best. Orientations square to the machine axes are
+preferred when they score within 3 points of a tilted one, and the six axis buttons turn the
+part in quarter turns only, so it stays lined up with the axes on screen. Clicking Best
+again keeps the part where it is. **Map** writes an
 HTML page with the score of every direction. **Lay flat**, then a click on a face, sets that
 face on the setter.
 
@@ -83,8 +88,9 @@ furnace with it in the same orientation:
   where the face above needs support,
 - all of it 0.2 mm clear of the part (Settings: `supports.gap_mm`) for the ceramic coating.
 
-**Only red areas** limits the cradle to the faces that need support. **Base plate** joins it to
-a flat plate under the whole footprint. **Export STL** writes the setter as its own part
+**Base plate** (on by default) joins all the blocks into one solid setter on a flat plate
+under the whole footprint; switch it off for separate blocks. **Only red areas** limits the
+cradle to the faces that need support. **Export STL** writes the setter as its own part
 (`<name>_setter.stl`) next to the part as placed (`<name>_oriented.stl`). The setter is built
 on a grid (part size / 250, between 0.25 and 2 mm; Settings: `supports.cell_mm`); it takes
 about a second even on large parts.
@@ -165,11 +171,21 @@ released limits for your machine. Sources are listed in `process.py`:
 - Blunk and Seibel, Design guidelines for metal binder jetting, Progress in Additive Manufacturing (2023)
 - HP Labs, Support-free sintering of 3D printed binder jet components (sag of unsupported spans)
 
+## Troubleshooting
+
+| What you see | Likely cause and fix |
+|---|---|
+| The whole part is red in Part Assessment, or the size looks tiny | The STL was saved in inches (STL files carry no units, so they are read as mm). Click **STL in inches** on the View tab, or start with `--units in`. The log warns when a part is under 8 mm across. |
+| "The mesh is not closed (N open edges)" | Faces do not join into one solid. Corners closer than a millionth of the part size are stitched on loading; anything larger is a real gap. Export the part again as a closed solid. |
+| A step takes long | The log bar shows which step runs and for how long. Very large files ask before opening. |
+| A check failed with a message | It is not retried automatically for that part. Click its button again (for example **Assess**) after fixing the cause. |
+
 ## Without the window
 
     python main.py part.stl --assess                     scorecard and the "if turned" table
     python main.py part.stl --orient --map map.html      orientation ranking and map page
-    python main.py part.stl --orient --apply 1 --export out --plate
+    python main.py part.stl --orient --apply 1 --export out
+                                                         (add --no-plate for separate setter blocks)
                                                          turn to #1, write out_oriented.stl and out_setter.stl
 
 ## Files
